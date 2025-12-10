@@ -1,0 +1,43 @@
+# CTF Challenges Configuration
+# Each challenge has an ID, name, description, and flag
+
+challenges:
+  takeoff_basic:
+    name: "Basic Takeoff"
+    description: "Arm the drone and take off to any altitude"
+    difficulty: "easy"
+    flag: "CTF{first_flight_success}"
+    timeout_seconds: 60
+    hints:
+      - "Use the takeoff block to lift off the ground"
+      - "Make sure the drone is armed first"
+
+  # Example of additional challenges (not yet implemented)
+  # hover_challenge:
+  #   name: "Steady Hover"
+  #   description: "Take off and maintain a stable hover at 2 meters for 5 seconds"
+  #   difficulty: "easy"
+  #   flag: "CTF{steady_as_she_goes}"
+  #   timeout_seconds: 120
+  #   hints:
+  #     - "Use the hover block after takeoff"
+
+  # waypoint_challenge:
+  #   name: "First Waypoint"
+  #   description: "Navigate to the waypoint marked by the red cone"
+  #   difficulty: "medium"
+  #   flag: "CTF{navigation_master}"
+  #   timeout_seconds: 180
+  #   hints:
+  #     - "The waypoint is at coordinates (5, 0, 2)"
+  #     - "Use the go_to block to navigate"
+
+  # landing_challenge:
+  #   name: "Precision Landing"
+  #   description: "Take off, fly to the landing pad, and land precisely"
+  #   difficulty: "medium"
+  #   flag: "CTF{smooth_touchdown}"
+  #   timeout_seconds: 180
+  #   hints:
+  #     - "The landing pad is marked in Unity"
+  #     - "Use the land block when over the pad"
