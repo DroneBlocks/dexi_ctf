@@ -3,14 +3,15 @@
 
 challenges:
   takeoff_basic:
-    name: "Basic Takeoff"
-    description: "Arm the drone and take off to any altitude"
+    name: "Takeoff to 5m"
+    description: "Take off and reach an altitude of 5 meters or above"
     difficulty: "easy"
     flag: "CTF{first_flight_success}"
+    target_altitude: 5.0
     timeout_seconds: 60
     hints:
-      - "Use the takeoff block to lift off the ground"
-      - "Make sure the drone is armed first"
+      - "Use the takeoff block to lift off"
+      - "Climb to at least 5 meters altitude"
 
   # Example of additional challenges (not yet implemented)
   # hover_challenge:

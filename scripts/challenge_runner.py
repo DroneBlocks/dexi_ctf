@@ -6,13 +6,14 @@ This node manages CTF challenges:
 - Listens for challenge start requests
 - Loads and runs the appropriate challenge validator
 - Publishes status updates and results
+- Auto-starts takeoff_basic challenge on launch
 """
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 
-from dexi_ctf.msg import ChallengeStart, ChallengeStatus, ChallengeResult
+from dexi_interfaces.msg import ChallengeStart, ChallengeStatus, ChallengeResult
 from dexi_ctf.challenge_base import ChallengeValidator
 
 # Import all challenge validators
@@ -27,6 +28,11 @@ class ChallengeRunnerNode(Node):
         'takeoff_basic': TakeoffChallenge,
     }
 
+    # Auto-start configuration
+    AUTO_START_CHALLENGE = 'takeoff_basic'
+    AUTO_START_DELAY = 5.0  # seconds
+    AUTO_START_TIMEOUT = 300  # seconds (must be int)
+
     def __init__(self):
         super().__init__('challenge_runner')
 
@@ -36,9 +42,9 @@ class ChallengeRunnerNode(Node):
         self._active_challenge: ChallengeValidator = None
         self._update_rate = self.get_parameter('update_rate').value
 
-        # QoS for reliable communication with GUI
-        reliable_qos = QoSProfile(
-            reliability=ReliabilityPolicy.RELIABLE,
+        # QoS profile matching rosbridge defaults (BEST_EFFORT for compatibility)
+        rosbridge_qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
             history=HistoryPolicy.KEEP_LAST,
             depth=10
         )
@@ -48,21 +54,21 @@ class ChallengeRunnerNode(Node):
             ChallengeStart,
             '/dexi/ctf/challenge/start',
             self._challenge_start_callback,
-            reliable_qos
+            10
         )
 
-        # Publisher for status updates (also used by individual challenges)
+        # Publisher for status updates
         self._status_pub = self.create_publisher(
             ChallengeStatus,
             '/dexi/ctf/challenge/status',
-            reliable_qos
+            rosbridge_qos
         )
 
-        # Publisher for results (also used by individual challenges)
+        # Publisher for results
         self._result_pub = self.create_publisher(
             ChallengeResult,
             '/dexi/ctf/challenge/result',
-            reliable_qos
+            rosbridge_qos
         )
 
         # Timer for periodic updates
@@ -76,13 +82,31 @@ class ChallengeRunnerNode(Node):
             f'Available challenges: {list(self.CHALLENGE_REGISTRY.keys())}'
         )
 
+        # Auto-start takeoff_basic challenge after delay
+        self.get_logger().info(
+            f'Will auto-start "{self.AUTO_START_CHALLENGE}" in {self.AUTO_START_DELAY}s'
+        )
+        self._auto_start_timer = self.create_timer(
+            self.AUTO_START_DELAY,
+            self._auto_start_callback
+        )
+
+    def _auto_start_callback(self) -> None:
+        """Auto-start the takeoff_basic challenge."""
+        self._auto_start_timer.cancel()
+
+        self.get_logger().info(f'Auto-starting challenge: {self.AUTO_START_CHALLENGE}')
+
+        msg = ChallengeStart()
+        msg.challenge_id = self.AUTO_START_CHALLENGE
+        msg.timeout_seconds = self.AUTO_START_TIMEOUT
+        self._challenge_start_callback(msg)
+
     def _challenge_start_callback(self, msg: ChallengeStart) -> None:
         """Handle challenge start requests."""
         challenge_id = msg.challenge_id
 
-        self.get_logger().info(
-            f'Received start request for challenge: {challenge_id}'
-        )
+        self.get_logger().info(f'Starting challenge: {challenge_id}')
 
         # Stop any active challenge
         if self._active_challenge:
@@ -92,7 +116,6 @@ class ChallengeRunnerNode(Node):
         # Look up the challenge
         if challenge_id not in self.CHALLENGE_REGISTRY:
             self.get_logger().error(f'Unknown challenge: {challenge_id}')
-            # Publish error result
             result = ChallengeResult()
             result.challenge_id = challenge_id
             result.success = False
@@ -131,7 +154,8 @@ def main(args=None):
         pass
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':

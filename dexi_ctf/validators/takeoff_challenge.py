@@ -1,36 +1,35 @@
 """Takeoff Challenge Validator.
 
 This challenge validates that the drone has successfully taken off.
-Success criteria: The vehicle is armed AND not landed.
+Success criteria: The vehicle reaches an altitude of 5 meters or above.
 """
 
 from rclpy.node import Node
-from px4_msgs.msg import VehicleStatus, VehicleLandDetected
+from px4_msgs.msg import VehicleLocalPosition
 
 from dexi_ctf.challenge_base import ChallengeValidator
 
 
 class TakeoffChallenge(ChallengeValidator):
     """
-    Challenge: Successfully take off the drone.
+    Challenge: Successfully take off the drone to 5m altitude.
 
     The challenge is completed when:
-    1. The vehicle is armed (arming_state == ARMED)
-    2. The vehicle is not landed (landed == False)
+    1. The vehicle reaches an altitude >= 5 meters (measured from -z in NED frame)
     """
 
     CHALLENGE_ID = "takeoff_basic"
-    CHALLENGE_NAME = "Basic Takeoff"
+    CHALLENGE_NAME = "Takeoff to 5m"
     FLAG = "CTF{first_flight_success}"
+    TARGET_ALTITUDE = 5.0  # meters
 
-    def __init__(self, node: Node, flag: str = None):
-        self._is_armed = False
-        self._is_landed = True
-        self._vehicle_status_received = False
-        self._land_detected_received = False
+    def __init__(self, node: Node, flag: str = None, target_altitude: float = None):
+        self._current_altitude = 0.0
+        self._position_received = False
 
-        # Allow flag override from config
+        # Allow config overrides
         self._flag = flag if flag else self.FLAG
+        self._target_altitude = target_altitude if target_altitude else self.TARGET_ALTITUDE
 
         super().__init__(node)
 
@@ -44,54 +43,40 @@ class TakeoffChallenge(ChallengeValidator):
         return self._flag
 
     def setup_subscriptions(self) -> None:
-        """Subscribe to vehicle status and land detection topics."""
+        """Subscribe to vehicle local position topic."""
         self.node.create_subscription(
-            VehicleStatus,
-            '/fmu/out/vehicle_status',
-            self._vehicle_status_callback,
+            VehicleLocalPosition,
+            '/fmu/out/vehicle_local_position',
+            self._position_callback,
             self.px4_qos
         )
 
-        self.node.create_subscription(
-            VehicleLandDetected,
-            '/fmu/out/vehicle_land_detected',
-            self._land_detected_callback,
-            self.px4_qos
-        )
-
-    def _vehicle_status_callback(self, msg: VehicleStatus) -> None:
-        """Handle vehicle status updates."""
-        self._vehicle_status_received = True
-        self._is_armed = msg.arming_state == VehicleStatus.ARMING_STATE_ARMED
-
-    def _land_detected_callback(self, msg: VehicleLandDetected) -> None:
-        """Handle land detection updates."""
-        self._land_detected_received = True
-        self._is_landed = msg.landed
+    def _position_callback(self, msg: VehicleLocalPosition) -> None:
+        """Handle position updates."""
+        self._position_received = True
+        # In NED frame, z is negative when above ground
+        self._current_altitude = -msg.z
 
     def check_completion(self) -> bool:
-        """Check if drone has taken off (armed and not landed)."""
-        if not self._vehicle_status_received or not self._land_detected_received:
+        """Check if drone has reached target altitude."""
+        if not self._position_received:
             return False
 
-        return self._is_armed and not self._is_landed
+        return self._current_altitude >= self._target_altitude
 
     def get_progress(self) -> float:
-        """Return progress based on current state."""
-        if self._is_armed and not self._is_landed:
-            return 1.0
-        elif self._is_armed:
-            return 0.5
-        return 0.0
+        """Return progress based on current altitude."""
+        if not self._position_received:
+            return 0.0
+        progress = self._current_altitude / self._target_altitude
+        return min(1.0, max(0.0, progress))
 
     def get_status_message(self) -> str:
         """Return helpful status messages."""
-        if not self._vehicle_status_received or not self._land_detected_received:
-            return "Waiting for vehicle data..."
+        if not self._position_received:
+            return "Waiting for position data..."
 
-        if self._is_armed and not self._is_landed:
-            return "Takeoff successful!"
-        elif self._is_armed and self._is_landed:
-            return "Armed! Now take off..."
+        if self._current_altitude >= self._target_altitude:
+            return f"Takeoff successful! Altitude: {self._current_altitude:.1f}m"
         else:
-            return "Arm the drone and take off"
+            return f"Altitude: {self._current_altitude:.1f}m / {self._target_altitude:.1f}m"

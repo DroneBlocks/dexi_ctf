@@ -6,9 +6,9 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
 
-from dexi_ctf.msg import ChallengeStatus, ChallengeResult
+from dexi_interfaces.msg import ChallengeStatus, ChallengeResult
 
 
 class ChallengeValidator(ABC):
@@ -37,16 +37,23 @@ class ChallengeValidator(ABC):
             depth=10
         )
 
+        # QoS profile for rosbridge compatibility
+        self.rosbridge_qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=10
+        )
+
         # Publishers for challenge status/results
         self.status_pub = self.node.create_publisher(
             ChallengeStatus,
             '/dexi/ctf/challenge/status',
-            10
+            self.rosbridge_qos
         )
         self.result_pub = self.node.create_publisher(
             ChallengeResult,
             '/dexi/ctf/challenge/result',
-            10
+            self.rosbridge_qos
         )
 
         # Set up challenge-specific subscriptions
