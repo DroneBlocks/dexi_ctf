@@ -22,6 +22,9 @@ class ChallengeValidator(ABC):
     - get_flag(): Return the CTF flag for this challenge
     """
 
+    # Delay between completion detection and publishing success (seconds)
+    COMPLETION_DELAY = 2.0
+
     def __init__(self, node: Node):
         self.node = node
         self.is_active = False
@@ -29,6 +32,8 @@ class ChallengeValidator(ABC):
         self.timeout_seconds: int = 0
         self._completed = False
         self._failed = False
+        self._completion_pending = False
+        self._completion_timer: Optional[object] = None
 
         # QoS profile for PX4 compatibility
         self.px4_qos = QoSProfile(
@@ -124,6 +129,10 @@ class ChallengeValidator(ABC):
     def stop(self) -> None:
         """Stop the challenge."""
         self.is_active = False
+        self._completion_pending = False
+        if self._completion_timer:
+            self._completion_timer.cancel()
+            self._completion_timer = None
         self.node.get_logger().info(
             f"Challenge '{self.get_challenge_name()}' stopped"
         )
@@ -134,6 +143,10 @@ class ChallengeValidator(ABC):
         self.start_time = None
         self._completed = False
         self._failed = False
+        self._completion_pending = False
+        if self._completion_timer:
+            self._completion_timer.cancel()
+            self._completion_timer = None
 
     def update(self) -> None:
         """
@@ -153,12 +166,25 @@ class ChallengeValidator(ABC):
                 self.publish_result(success=False, message="Challenge timed out")
                 return
 
-        # Check for completion
-        if self.check_completion():
-            self._completed = True
-            self.is_active = False
-            self.publish_status(ChallengeStatus.STATUS_COMPLETED)
-            self.publish_result(success=True)
+        # Check for completion (only if not already pending)
+        if not self._completion_pending and self.check_completion():
+            self._completion_pending = True
+            self._completion_timer = self.node.create_timer(
+                self.COMPLETION_DELAY,
+                self._on_completion_delay
+            )
+
+    def _on_completion_delay(self) -> None:
+        """Called after the completion delay to publish success."""
+        if self._completion_timer:
+            self._completion_timer.cancel()
+            self._completion_timer = None
+
+        self._completed = True
+        self.is_active = False
+        self._completion_pending = False
+        self.publish_status(ChallengeStatus.STATUS_COMPLETED)
+        self.publish_result(success=True)
 
     def publish_status(self, status: int) -> None:
         """Publish a status update."""

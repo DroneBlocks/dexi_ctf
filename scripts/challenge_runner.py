@@ -17,19 +17,21 @@ from dexi_interfaces.msg import ChallengeStart, ChallengeStatus, ChallengeResult
 from dexi_ctf.challenge_base import ChallengeValidator
 
 # Import all challenge validators
-from dexi_ctf.validators import TakeoffChallenge
+from dexi_ctf.validators import ArmChallenge, TakeoffChallenge
 
 
 class ChallengeRunnerNode(Node):
     """ROS2 Node that manages CTF challenges."""
 
     # Registry of available challenges
+    # Challenge #1: Arm the drone (50 points)
+    # Challenge #2: Takeoff to 5m (100 points)
     CHALLENGE_REGISTRY = {
+        'arm_basic': ArmChallenge,
         'takeoff_basic': TakeoffChallenge,
     }
 
     # Auto-start configuration
-    AUTO_START_CHALLENGE = 'takeoff_basic'
     AUTO_START_DELAY = 5.0  # seconds
     AUTO_START_TIMEOUT = 300  # seconds (must be int)
 
@@ -38,9 +40,11 @@ class ChallengeRunnerNode(Node):
 
         # Declare parameters
         self.declare_parameter('update_rate', 10.0)  # Hz
+        self.declare_parameter('auto_start_challenge', 'arm_basic')  # Challenge to auto-start
 
         self._active_challenge: ChallengeValidator = None
         self._update_rate = self.get_parameter('update_rate').value
+        self._auto_start_challenge = self.get_parameter('auto_start_challenge').value
 
         # QoS profile matching rosbridge defaults (BEST_EFFORT for compatibility)
         rosbridge_qos = QoSProfile(
@@ -82,23 +86,30 @@ class ChallengeRunnerNode(Node):
             f'Available challenges: {list(self.CHALLENGE_REGISTRY.keys())}'
         )
 
-        # Auto-start takeoff_basic challenge after delay
-        self.get_logger().info(
-            f'Will auto-start "{self.AUTO_START_CHALLENGE}" in {self.AUTO_START_DELAY}s'
-        )
-        self._auto_start_timer = self.create_timer(
-            self.AUTO_START_DELAY,
-            self._auto_start_callback
-        )
+        # Auto-start challenge if specified
+        if self._auto_start_challenge and self._auto_start_challenge in self.CHALLENGE_REGISTRY:
+            self.get_logger().info(
+                f'Will auto-start "{self._auto_start_challenge}" in {self.AUTO_START_DELAY}s'
+            )
+            self._auto_start_timer = self.create_timer(
+                self.AUTO_START_DELAY,
+                self._auto_start_callback
+            )
+        elif self._auto_start_challenge:
+            self.get_logger().warn(
+                f'Unknown challenge "{self._auto_start_challenge}" - no auto-start'
+            )
+        else:
+            self.get_logger().info('No auto-start challenge configured')
 
     def _auto_start_callback(self) -> None:
-        """Auto-start the takeoff_basic challenge."""
+        """Auto-start the configured challenge."""
         self._auto_start_timer.cancel()
 
-        self.get_logger().info(f'Auto-starting challenge: {self.AUTO_START_CHALLENGE}')
+        self.get_logger().info(f'Auto-starting challenge: {self._auto_start_challenge}')
 
         msg = ChallengeStart()
-        msg.challenge_id = self.AUTO_START_CHALLENGE
+        msg.challenge_id = self._auto_start_challenge
         msg.timeout_seconds = self.AUTO_START_TIMEOUT
         self._challenge_start_callback(msg)
 
